@@ -84,7 +84,7 @@ So the comparable Firefox setup is desktop Firefox emulating Firefox Android, ro
 - HA monthly meeting: confirm the plan; agree on `client` naming (e.g. `firefox-desktop`) and on reading HA's URL list. Ask whether HA would link/list the dataset, and whether HA's 10k sample would accept a Firefox sample.
 - Mozilla data team: see questions below.
 
-- Blocker for Phase 1: a GCP sandbox project with billing. File the Data Platform "New GCP Project Request" now, naming the prototype (budget <$1k for Phases 1–2). The same project can host Phase 2.
+- Blocker for Phase 1: a GCP sandbox project with billing. File the Data Platform "New GCP Project Request" now ([draft](drafts/gcp-project-request.md)), naming the prototype (budget <$1k for Phases 1–2). The same project can host Phase 2.
 
 Decided: modernize wptagent; reuse HA's Chrome desktop pages; public dataset from Phase 2 (start data review early); Phase 1 runs on one small x86 VM in the sandbox project.
 
