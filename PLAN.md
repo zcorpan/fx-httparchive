@@ -4,8 +4,10 @@
 
 HTTP Archive (HA) only crawls with Chrome. HA maintainers won't run or fund a second browser's infra (pmeenan: Google provides the crawl infra; he'll review agent PRs but won't run it). Goal: a Mozilla-owned, Mozilla-paid crawler that publishes monthly Firefox data to its own BigQuery tables, schema-compatible with `httparchive.crawl.*` so it joins on `date`/`page`/`rank`. Motivation: per-page Firefox use counters (Mozilla-defined, no need to ask Chromium for counters), plus Chrome-vs-Firefox perf and webcompat comparisons. Omit response bodies (HA has them; they dominate size).
 
+End state, as one go/no-go decision (see [Sample size](#sample-size-why-top-1m)): HA's top 1M sites monthly, desktop and then mobile, reached by a ramp (1k → 10k → 100k → 1M) with checkpoints.
+
 Two tracks:
-- **Release track (monthly):** Firefox release, desktop, same pages as HA's Chrome desktop crawl, full data minus bodies/Lighthouse.
+- **Release track (monthly):** Firefox release, HA's pages with rank ≤1M (root + secondary, ~2M tests), full data minus bodies/Lighthouse. Desktop first, then mobile emulation on the same pages.
 - **Pre-release track (~every 2 weeks):** Firefox Nightly + Chrome Canary, use counters only (no video/perf), top-10k. Daily cheap check; run when both have advanced a milestone since the last run (Firefox merges and Chrome branch points are both ~2-weekly now: product-details `NEXT_MERGE_DATE`, chromiumdash `fetch_milestone_schedule`).
 
 ## Key findings
@@ -78,7 +80,7 @@ So the comparable Firefox setup is desktop Firefox emulating Firefox Android, ro
 - **Other GeckoView prefs:** consider more prefs from `geckoview-prefs.js` that change web-facing behavior (to be audited).
 - **CPU throttle:** Firefox has no equivalent of CDP's renderer throttling. The closest is a cgroup CPU quota on the whole Firefox process tree (e.g. `systemd-run --scope -p CPUQuota=…`), calibrated so a benchmark page runs about 8× slower. It isn't identical, so document it and flag perf comparisons on mobile as approximate. Use-counter/webcompat comparisons aren't affected.
 - **Ruled out:** real Firefox Android. wptagent only supports it as "blackbox" (video only, no in-page metrics or custom metrics; `internal/android_browsers.json`) and needs physical devices or nested-virt emulators, which is far costlier and unlike HA's setup.
-- **Cost:** about the same as desktop, which doubles total compute at full scale. Could start with top-10k mobile in Phase 2 if the emulation is ready.
+- **Cost:** about the same as desktop, which doubles total compute (top 1M: ~$0.8–1.2k/month more). Could start with top-10k mobile in Phase 2 if the emulation is ready.
 
 ### Phase 0: conversations (parallel with Phase 1)
 - HA monthly meeting: confirm the plan; agree on `client` naming (e.g. `firefox-desktop`) and on reading HA's URL list. Ask whether HA would link/list the dataset, and whether HA's 10k sample would accept a Firefox sample.
@@ -86,7 +88,7 @@ So the comparable Firefox setup is desktop Firefox emulating Firefox Android, ro
 
 - Blocker for Phase 1: a GCP sandbox project with billing. File the Data Platform "New GCP Project Request" now ([draft](drafts/gcp-project-request.md)), naming the prototype (budget <$1k for Phases 1–2). The same project can host Phase 2.
 
-Decided: modernize wptagent; reuse HA's Chrome desktop pages; public dataset from Phase 2 (start data review early); Phase 1 runs on one small x86 VM in the sandbox project.
+Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobile), approved as one go/no-go with the ramp below as checkpoints; public dataset from Phase 2 (start data review early); Phase 1 runs on one small x86 VM in the sandbox project.
 
 ### Phase 1: PoC on one x86 VM, top-1000
 1. Spike (time-box ~2 days): make `HTTPArchive/wptagent` run one Firefox release test.
@@ -102,7 +104,7 @@ Decided: modernize wptagent; reuse HA's Chrome desktop pages; public dataset fro
 6. Validate against HA Chrome desktop for the same pages: success rate, request counts/bytes, timing distributions, and use-counter sanity (e.g. `document.write` pages in Chrome `features` vs Firefox `documentopen...`).
 7. Upstream generic Firefox fixes to `HTTPArchive/wptagent` as small PRs.
 
-### Phase 2: cloud PoC, monthly top-10k (same architecture as full scale)
+### Phase 2: cloud PoC, monthly top-10k (same architecture as top 1M)
 - Mozilla GCP prototype project with:
   - Controller e2-small VM.
   - Spot `n2-standard-2` MIG (cap ~50 VMs) from a `wptagent-install`-built image.
@@ -111,12 +113,15 @@ Decided: modernize wptagent; reuse HA's Chrome desktop pages; public dataset fro
 - Release trigger: a daily check for a new `date` partition in `httparchive.crawl.pages` (metadata only) → build URL list → crawl → promotion (partition copy + checks), via Cloud Scheduler/Workflows or docker-etl + telemetry-airflow, per data-team preference.
 - Pre-release track: daily check (product-details + chromiumdash). When both Nightly and Canary milestones have advanced since the last run, crawl top-10k with each browser, `video:0`, use-counters/features only, into `prerelease.features` (`date, browser, version, page, rank, feature, type`).
 - Alerting on failure rates. Cost report per run (labels per track).
-- Deliverables for the Mozilla approval: measured cost/run, storage/month, sample queries, and a prototype "% of crawled pages" graph for mozilla/use-counters (the chromestatus second graph).
+- Deliverables: measured cost/run, storage/month, sample queries, and a prototype "% of crawled pages" graph for mozilla/use-counters (the chromestatus second graph).
+- One top-100k run (~200k tests, ~$80–120) before scaling up, to measure cost/test and failure rates at that size.
+- Checkpoint: if the success rate is under 90% of HA Chrome's for the same pages, or cost/test is over 1.5× the estimate, stop or re-scope with the decision maker.
 
-### Phase 3: full scale (after Mozilla approves budget)
-- Move to an ops-supported project. Raise quotas/MIG caps across regions.
-- URL list = all HA desktop pages (~26M tests incl. secondary). Rough compute estimate: ~0.02 VM-h/test × spot ~$0.02–0.03/h ≈ $10–16k/month. Root pages only would halve that, as would capping at top 1M.
-- Storage without bodies: guess ~30–50 TB/month logical, accumulating, so retention/physical-billing choices matter (keep `pages` forever, `requests` N months).
+### Phase 3: top 1M desktop, then mobile
+- Move to an ops-supported project. Raise quotas/MIG caps across regions for ~2M tests/month per client.
+- URL list = HA pages with rank ≤1M (root + secondary). Rough compute estimate: ~0.02 VM-h/test × spot ~$0.02–0.03/h ≈ $0.8–1.2k/month per client.
+- Storage without bodies: guess ~2.5–4 TB/month logical per client, accumulating, so retention/physical-billing choices matter (keep `pages` forever, `requests` e.g. 12 months).
+- Mobile (see above) on the same pages once desktop runs unattended.
 - Public dataset + data review; docs on httparchive.org-style reference pages.
 
 ### Rough cost per tier (to validate in Phase 2)
@@ -125,7 +130,28 @@ Decided: modernize wptagent; reuse HA's Chrome desktop pages; public dataset fro
 | Local top-1k | ~2k | $0 | <1 GB |
 | Cloud top-10k release | ~20k | ~$10–20 | ~35 GB/month |
 | Pre-release top-10k ×2 browsers | ~40k, no video | ~$10–20, ~2×/month | small |
-| Full desktop | ~26M | ~$10–16k | ~30–50 TB/month added |
+| Top-100k, one run | ~200k | ~$80–120 | ~0.2–0.4 TB |
+| **Top-1M desktop, monthly** | ~2M | ~$0.8–1.2k | ~2.5–4 TB/month added |
+| **Top-1M desktop + mobile, monthly** | ~4M | ~$1.6–2.4k | ~5–8 TB/month added |
+| Full HA desktop (not planned) | ~26M | ~$10–16k | ~30–50 TB/month added |
+
+### Sample size: why top 1M
+
+Compat questions are mostly about rare features, so the page count decides what the data can answer (rules from the `httparchive` skill):
+- With 0 hits in n pages, the 95% upper bound is ~3.7/n: 0.037% at 10k, 0.0037% at 100k, 0.00037% at 1M. Blink's typical deprecation threshold is 0.001% of page loads, so only ≥1M can show usage is below it.
+- 10k is only enough for common features. A feature at ~10 per million gives ~10 pages at 1M (95% CI ~5–18): enough to find and inspect cases, but coarse.
+- Beyond 1M depends on rarity: breakage at 1–10 per million (XSLT broken pages ≈ 2.5 per million) gives a handful of pages at 1M; the full crawl gives ~12× more, enough to group by cause and contact owners.
+
+Past research, desktop pages by rank bucket (top 1M ≈ 9% of ~11.65M desktop root pages):
+
+| Case | Whole crawl | ≤1M | ≤100k | ≤10k |
+|---|---|---|---|---|
+| XSLT PI applied (`zcorpan/xslt-compat-11523` `hits.csv`, 2026-09, all pages) | 208 | 9 | 0 | 0 |
+| `XSLTProcessor` constructed (same) | 1,217 | 96 | 8 | 2 |
+| `document` shadowing, Blink counter 4872 (`zcorpan/document-shadowing-compat-10687` `queries/4872-pages.csv`, 2026-10, root) | 269 | 24 | 1 | 0 |
+| `mozGetAll` called on load (`zcorpan/mozgetall-compat-1577227` `runs/detect/on.jsonl`, 2026-10) | 6 pages / 3 sites | 2 / 1 | 2 / 1 | 0 |
+
+Top-1M rates were similar to the whole crawl's, lower for tail-heavy features (XSLT PI). For features Chrome also counts, HA's full Chrome crawl gives the tail ratio; label Firefox-only rates as top-1M rates. `mozGetAll` is Firefox-only: finding its 6 pages took a 78.7 TB body scan plus loading 948 candidates in Firefox, versus one use-counter query with this crawl. A random tail sample (e.g. 200k pages from ranks >1M) was considered and dropped: a ~20/M feature gives ~3–5 hits there, too few to estimate the tail rate or find new cases.
 
 ## Questions for the Mozilla data team
 - Which GCP project/org should host this (prototype → ops-supported), and who's the Data Engineering contact?
@@ -135,8 +161,9 @@ Decided: modernize wptagent; reuse HA's Chrome desktop pages; public dataset fro
 - Reading `httparchive` public BQ from Mozilla's project (cross-org egress/query billing).
 
 ## Out of scope / later
-Lighthouse, response bodies, Safari, real Firefox Android devices. Mobile emulation is a follow-up (see above).
+Lighthouse, response bodies, Safari, real Firefox Android devices. Full HA parity (all ~13M sites) would be a separate decision.
 
 ## Verification
 - Phase 1: a single-URL Firefox test produces a HAR/page row with non-empty `features` of `gecko-*` types, matching a manual `dom.use_counters.dump.page` run of the same URL in Firefox release. Then a top-1000 run with success rate ≥90% of HA Chrome's for the same pages, and a sample join query against `httparchive.crawl.pages` (dry-run first).
-- Phase 2: two consecutive unattended monthly runs and one pre-release run land in BQ with alerts silent and cost within estimate.
+- Phase 2: two consecutive unattended monthly runs and one pre-release run land in BQ with alerts silent and cost within estimate; the top-100k run passes the checkpoint.
+- Phase 3: the first top-1M desktop run (and later mobile) has a success rate ≥90% of HA Chrome's for the same pages and cost within 1.5× the estimate.
