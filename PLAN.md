@@ -134,6 +134,7 @@ Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobil
 | **Top-1M desktop, monthly** | ~2M | ~$0.8–1.2k | ~2.5–4 TB/month added |
 | **Top-1M desktop + mobile, monthly** | ~4M | ~$1.6–2.4k | ~5–8 TB/month added |
 | Full HA desktop (not planned) | ~26M | ~$10–16k | ~30–50 TB/month added |
+| Full HA desktop + mobile (not planned) | ~52M | ~$20–32k | ~60–100 TB/month added |
 
 ### Sample size: why top 1M
 
