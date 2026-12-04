@@ -17,7 +17,7 @@ Two tracks:
 - Agents: GCE spot `n2-standard-2` MIGs across 7 regions, no Docker. VM image built by `HTTPArchive/wptagent-install/debian.sh` from the `HTTPArchive/wptagent` fork (branch `haprod`), which pulls `HTTPArchive/custom-metrics` hourly.
 - Agent streams rows straight into BigQuery (Storage Write API, `HTTPArchive/wptagent` `internal/process_test.py` + `httparchive.py`, protobuf schemas in `schema/`). `bq_datastore`, `gcs_*` are per-job settings, so pointing at a Mozilla project needs no agent change.
 - Promotion staging → `crawl` + Dataform reports: `HTTPArchive/dataform/airflow/dags/crawl_complete.py`.
-- Scale/cost: Nov 2026 used 1.82M VM-hours for ~53M tests (both clients, incl. Lighthouse) ≈ 0.034 VM-h/test. `crawl.requests` is 12.6 PB logical in total, `crawl.pages` 1.8 PB; recent months are roughly ~240 TB/month requests and ~35 TB/month pages, both clients, with bodies (my rough estimate from `bq show`).
+- Scale/cost: Nov 2026 used 1.82M VM-hours for ~53M tests (both clients, incl. Lighthouse) ≈ 0.034 VM-h/test. `crawl.requests` is 11.2 PiB logical in total, `crawl.pages` 1.6 PiB; recent months are ~215–220 TiB/month requests and ~31 TiB/month pages, both clients, with bodies (`bq show` on the 2026-10 and 2026-11 partitions).
 
 **Firefox in the WPT agent** (code read, not run):
 - Selenium → geckodriver → Marionette plus an MV2 WebExtension; request timing is parsed from MOZ_LOG (`internal/firefox.py`, `internal/support/firefox_log_parser.py`).
@@ -133,22 +133,22 @@ Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobil
 ### Phase 3: top 1M desktop, then mobile
 - Move to an ops-supported project. Raise quotas/MIG caps across regions for ~2M tests/month per client.
 - URL list = HA pages with rank ≤1M (root + secondary). Rough compute estimate: ~0.02 VM-h/test × spot ~$0.02–0.03/h ≈ $0.8–1.2k/month per client.
-- Storage without bodies: guess ~2.5–4 TB/month logical per client, accumulating, so retention/physical-billing choices matter (keep `pages` forever, `requests` e.g. 12 months).
+- Storage without bodies: guess ~2.5–4 TiB/month logical per client, accumulating, so retention/physical-billing choices matter (keep `pages` forever, `requests` e.g. 12 months).
 - Mobile (see above) on the same pages once desktop runs unattended: first one top-10k mobile run (~20k tests) with the same checkpoint against HA Chrome mobile, then top 1M. Land the [bug 1647559](https://bugzilla.mozilla.org/show_bug.cgi?id=1647559) fix in release before the top-10k mobile run, or use the shim until then.
 - Public dataset + data review; docs on httparchive.org-style reference pages.
 
 ### Rough cost per tier (to validate in Phase 2)
 | Tier | Tests/run | Compute/run | Storage |
 |---|---|---|---|
-| Local top-1k | ~2k | $0 | <1 GB |
-| Cloud top-10k release | ~20k | ~$10–20 | ~35 GB/month |
+| Local top-1k | ~2k | $0 | <1 GiB |
+| Cloud top-10k release | ~20k | ~$10–20 | ~35 GiB/month |
 | Pre-release top-10k ×2 browsers | ~40k, no video | ~$10–20, ~2×/month | small |
-| Top-100k, one run | ~200k | ~$80–120 | ~0.2–0.4 TB |
-| Top-10k mobile, one run | ~20k | ~$10–20 at desktop's rate (more if throttling slows tests) | ~35 GB |
-| **Top-1M desktop, monthly** | ~2M | ~$0.8–1.2k | ~2.5–4 TB/month added |
-| **Top-1M desktop + mobile, monthly** | ~4M | ~$1.6–2.4k | ~5–8 TB/month added |
-| Full HA desktop (not planned) | ~26M | ~$10–16k | ~30–50 TB/month added |
-| Full HA desktop + mobile (not planned) | ~52M | ~$20–32k | ~60–100 TB/month added |
+| Top-100k, one run | ~200k | ~$80–120 | ~0.2–0.4 TiB |
+| Top-10k mobile, one run | ~20k | ~$10–20 at desktop's rate (more if throttling slows tests) | ~35 GiB |
+| **Top-1M desktop, monthly** | ~2M | ~$0.8–1.2k | ~2.5–4 TiB/month added |
+| **Top-1M desktop + mobile, monthly** | ~4M | ~$1.6–2.4k | ~5–8 TiB/month added |
+| Full HA desktop (not planned) | ~26M | ~$10–16k | ~30–50 TiB/month added |
+| Full HA desktop + mobile (not planned) | ~52M | ~$20–32k | ~60–100 TiB/month added |
 
 ### Sample size: why top 1M
 
@@ -166,7 +166,7 @@ Past research, desktop pages by rank bucket (top 1M ≈ 9% of ~11.65M desktop ro
 | `document` shadowing, Blink counter 4872 (`zcorpan/document-shadowing-compat-10687` `queries/4872-pages.csv`, 2026-10, root) | 269 | 24 | 1 | 0 |
 | `mozGetAll` called on load (`zcorpan/mozgetall-compat-1577227` `runs/detect/on.jsonl`, 2026-10) | 6 pages / 3 sites | 2 / 1 | 2 / 1 | 0 |
 
-Top-1M rates were similar to the whole crawl's, lower for tail-heavy features (XSLT PI). For features Chrome also counts, HA's full Chrome crawl gives the tail ratio; label Firefox-only rates as top-1M rates. `mozGetAll` is Firefox-only: finding its 6 pages took a 78.7 TB body scan plus loading 948 candidates in Firefox, versus one use-counter query with this crawl. A random tail sample (e.g. 200k pages from ranks >1M) was considered and dropped: a ~20/M feature gives ~3–5 hits there, too few to estimate the tail rate or find new cases.
+Top-1M rates were similar to the whole crawl's, lower for tail-heavy features (XSLT PI). For features Chrome also counts, HA's full Chrome crawl gives the tail ratio; label Firefox-only rates as top-1M rates. `mozGetAll` is Firefox-only: finding its 6 pages took a 71.6 TiB body scan (~$448) plus loading 948 candidates in Firefox, versus one use-counter query with this crawl. A random tail sample (e.g. 200k pages from ranks >1M) was considered and dropped: a ~20/M feature gives ~3–5 hits there, too few to estimate the tail rate or find new cases.
 
 ## Questions for the Mozilla data team
 - Which GCP project/org should host this (prototype → ops-supported), and who's the Data Engineering contact?
