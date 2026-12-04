@@ -4,7 +4,7 @@
 
 HTTP Archive (HA) only crawls with Chrome. HA maintainers won't run or fund a second browser's infra (pmeenan: Google provides the crawl infra; he'll review agent PRs but won't run it). Goal: a Mozilla-owned, Mozilla-paid crawler that publishes monthly Firefox data to its own BigQuery tables, schema-compatible with `httparchive.crawl.*` so it joins on `date`/`page`/`rank`. Motivation: per-page Firefox use counters (Mozilla-defined, no need to ask Chromium for counters), plus Chrome-vs-Firefox perf and webcompat comparisons. Omit response bodies (HA has them; they dominate size).
 
-End state, as one go/no-go decision (see [Sample size](#sample-size-why-top-1m)): HA's top 1M sites monthly, desktop and then mobile, reached by a ramp (1k → 10k → 100k → 1M) with checkpoints.
+End state, as one go/no-go decision (see [Sample size](#sample-size-why-top-1m)): HA's top 1M sites monthly, desktop and then mobile, reached by a ramp (desktop 1k → 10k → 100k → 1M, then mobile 10k → 1M) with checkpoints.
 
 Two tracks:
 - **Release track (monthly):** Firefox release, HA's pages with rank ≤1M (root + secondary, ~2M tests), full data minus bodies/Lighthouse. Desktop first, then mobile emulation on the same pages.
@@ -80,7 +80,7 @@ So the comparable Firefox setup is desktop Firefox emulating Firefox Android, ro
 - **Other GeckoView prefs:** consider more prefs from `geckoview-prefs.js` that change web-facing behavior (to be audited).
 - **CPU throttle:** Firefox has no equivalent of CDP's renderer throttling. The closest is a cgroup CPU quota on the whole Firefox process tree (e.g. `systemd-run --scope -p CPUQuota=…`), calibrated so a benchmark page runs about 8× slower. It isn't identical, so document it and flag perf comparisons on mobile as approximate. Use-counter/webcompat comparisons aren't affected.
 - **Ruled out:** real Firefox Android. wptagent only supports it as "blackbox" (video only, no in-page metrics or custom metrics; `internal/android_browsers.json`) and needs physical devices or nested-virt emulators, which is far costlier and unlike HA's setup.
-- **Cost:** about the same as desktop, which doubles total compute (top 1M: ~$0.8–1.2k/month more). Could start with top-10k mobile in Phase 2 if the emulation is ready.
+- **Cost:** about the same as desktop, which doubles total compute (top 1M: ~$0.8–1.2k/month more). Unverified: the CPU throttle makes tests longer, so cost/test may be higher. Mobile needs no ramp of its own for scale (same infra as desktop), but cost/test and success rate (vs HA Chrome mobile, with different content from the mobile UA) are per client, so one top-10k mobile run comes before 1M.
 
 ### Phase 0: conversations (parallel with Phase 1)
 - HA monthly meeting: confirm the plan; agree on `client` naming (e.g. `firefox-desktop`) and on reading HA's URL list. Ask whether HA would link/list the dataset, and whether HA's 10k sample would accept a Firefox sample.
@@ -121,7 +121,7 @@ Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobil
 - Move to an ops-supported project. Raise quotas/MIG caps across regions for ~2M tests/month per client.
 - URL list = HA pages with rank ≤1M (root + secondary). Rough compute estimate: ~0.02 VM-h/test × spot ~$0.02–0.03/h ≈ $0.8–1.2k/month per client.
 - Storage without bodies: guess ~2.5–4 TB/month logical per client, accumulating, so retention/physical-billing choices matter (keep `pages` forever, `requests` e.g. 12 months).
-- Mobile (see above) on the same pages once desktop runs unattended.
+- Mobile (see above) on the same pages once desktop runs unattended: first one top-10k mobile run (~20k tests) with the same checkpoint against HA Chrome mobile, then top 1M.
 - Public dataset + data review; docs on httparchive.org-style reference pages.
 
 ### Rough cost per tier (to validate in Phase 2)
@@ -131,6 +131,7 @@ Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobil
 | Cloud top-10k release | ~20k | ~$10–20 | ~35 GB/month |
 | Pre-release top-10k ×2 browsers | ~40k, no video | ~$10–20, ~2×/month | small |
 | Top-100k, one run | ~200k | ~$80–120 | ~0.2–0.4 TB |
+| Top-10k mobile, one run | ~20k | ~$10–20 at desktop's rate (more if throttling slows tests) | ~35 GB |
 | **Top-1M desktop, monthly** | ~2M | ~$0.8–1.2k | ~2.5–4 TB/month added |
 | **Top-1M desktop + mobile, monthly** | ~4M | ~$1.6–2.4k | ~5–8 TB/month added |
 | Full HA desktop (not planned) | ~26M | ~$10–16k | ~30–50 TB/month added |
@@ -167,4 +168,4 @@ Lighthouse, response bodies, Safari, real Firefox Android devices. Full HA parit
 ## Verification
 - Phase 1: a single-URL Firefox test produces a HAR/page row with non-empty `features` of `gecko-*` types, matching a manual `dom.use_counters.dump.page` run of the same URL in Firefox release. Then a top-1000 run with success rate ≥90% of HA Chrome's for the same pages, and a sample join query against `httparchive.crawl.pages` (dry-run first).
 - Phase 2: two consecutive unattended monthly runs and one pre-release run land in BQ with alerts silent and cost within estimate; the top-100k run passes the checkpoint.
-- Phase 3: the first top-1M desktop run (and later mobile) has a success rate ≥90% of HA Chrome's for the same pages and cost within 1.5× the estimate.
+- Phase 3: the first top-1M desktop run, the top-10k mobile run, and the first top-1M mobile run each have a success rate ≥90% of HA Chrome's (same client) for the same pages and cost within 1.5× the estimate.
