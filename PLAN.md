@@ -70,20 +70,33 @@ HA mobile is not a real device. It's desktop Chrome on the same Linux VMs with C
 - touch emulation, hidden scrollbars
 - `setCPUThrottlingRate` 8× (scaled by the per-VM benchmark)
 - 9000/9000 kbps, 170 ms
-- a Moto G4 Chrome UA with the version swapped to the actual one
+- a Moto G4 Chrome UA with the version swapped to the actual one, plus UA-CH metadata with `platform: Android`, `mobile: true` (`internal/devtools.py:1418-1481`), but no `setUserAgentOverride` `platform`, so `navigator.platform` stays the Linux VM's AFAICT
+- `mobile:true` also turns on, for the duration of the emulation, `window.orientation`/`onorientationchange` (normally Android-only in Chrome, `OrientationEvent` is `{"Android": "stable"}`), overlay scrollbars, and the mobile form-control theme ([`dev_tools_emulator.cc:45-55`](https://github.com/chromium/chromium/blob/22b0f6e631dbe78e3b3133e46177a41cd2849ceb/third_party/blink/renderer/core/inspector/dev_tools_emulator.cc#L45-L55))
 
 So the comparable Firefox setup is desktop Firefox emulating Firefox Android, roughly what DevTools RDM does:
 - **Viewport + DPR:** BiDi `browsingContext.setViewport` (Firefox supports `devicePixelRatio`), and `emulation.setScreenSettingsOverride`/`setScreenOrientationOverride` (present in `remote/webdriver-bidi/modules/root/emulation.sys.mjs`).
 - **Meta viewport:** `dom.meta-viewport.enabled=true`. It's off on desktop and on in GeckoView (`mobile/android/app/geckoview-prefs.js:183`); without it, mobile layouts are wrong.
 - **Touch:** no BiDi touch override in Firefox, so use prefs (`dom.w3c_touch_events.enabled`, `ui.primaryPointerCapabilities`/`ui.allPointerCapabilities` for `pointer`/`hover` media queries).
 - **UA:** a Firefox Android UA with the version swapped in (as HA does for Chrome) via `emulation.setUserAgentOverride` or `general.useragent.override`.
-- **Other GeckoView prefs:** consider more prefs from `geckoview-prefs.js` that change web-facing behavior (to be audited).
+- **Android pref defaults:** copy web-facing prefs from `geckoview-prefs.js` and the 28 `@IS_ANDROID@`/`@IS_NOT_ANDROID@` defaults in `modules/libpref/init/StaticPrefList.yaml` (e.g. `dom.w3c_touch_events.legacy_apis.enabled`, `media.hls.enabled`, `webgl.default-antialias`, `dom.forms.datetime.others`). Audit which ones change web-facing behavior.
+- **Webcompat interventions:** 100 of the 410 interventions in `browser/extensions/webcompat/data/interventions` are Android-only and 88 desktop-only, so desktop Firefox would show breakage Android users don't get, and vice versa. Set `extensions.webcompat.platform_override=android` (`browser/extensions/webcompat/lib/intervention_helpers.js:835-848`); the few `fenix`-only ones also check the Android package name and stay off. Chrome has no equivalent site list.
+- **`window.orientation`:** compiled out on desktop (`#if defined(MOZ_WIDGET_ANDROID)` in `dom/webidl/Window.webidl`), although an orientation override already fires `orientationchange` on desktop (`dom/base/ScreenOrientation.cpp:916-930`). So `"orientation" in window`, a common mobile sniff, differs from HA Chrome mobile. Fix [bug 1647559](https://bugzilla.mozilla.org/show_bug.cgi?id=1647559) (RDM; see also [bug 1231469](https://bugzilla.mozilla.org/show_bug.cgi?id=1231469)) rather than shim it: expose it when the orientation override (set by both RDM and BiDi `emulation.setScreenOrientationOverride`) or a mobile-emulation flag is active, not only `InRDMPane()`, so the crawl gets it too. It needs to be on before the global is created, which both RDM and the crawl do. A `script.addPreloadScript` shim wouldn't hit Gecko's `[UseCounter]` and differs from native, so use it only as a stopgap.
+- **Other detection signals:** `general.platform.override` (an Android `navigator.platform`), `dom.maxtouchpoints.testing.value`. `navigator.hardwareConcurrency` can only be capped (`dom.maxHardwareConcurrency`), so it reports the VM's vCPUs, as in HA Chrome.
+- **Scrollbars:** `ui.useOverlayScrollbars=1` to match Android and HA's hidden scrollbars.
+- **Fonts:** installing Android fonts (Roboto, Noto) on the VMs narrows layout differences; it doesn't make them identical.
 - **CPU throttle:** Firefox has no equivalent of CDP's renderer throttling. The closest is a cgroup CPU quota on the whole Firefox process tree (e.g. `systemd-run --scope -p CPUQuota=…`), calibrated so a benchmark page runs about 8× slower. It isn't identical, so document it and flag perf comparisons on mobile as approximate. Use-counter/webcompat comparisons aren't affected.
+- **Not emulatable:** other Android-only code (~87 `.cpp` files in `dom/` and `layout/` have `MOZ_WIDGET_ANDROID` branches, mostly media, IPC, WebAuthn), GPU/WebRender backend, hardware video decoders, and real-device perf (ARM cores, thermal throttling, memory pressure, cellular networks). HA Chrome mobile has the same gap, so Firefox vs Chrome mobile stays like-for-like.
 - **Ruled out:** real Firefox Android. wptagent only supports it as "blackbox" (video only, no in-page metrics or custom metrics; `internal/android_browsers.json`) and needs physical devices or nested-virt emulators, which is far costlier and unlike HA's setup.
 - **Cost:** about the same as desktop, which doubles total compute (top 1M: ~$0.8–1.2k/month more). Unverified: the CPU throttle makes tests longer, so cost/test may be higher. Mobile needs no ramp of its own for scale (same infra as desktop), but cost/test and success rate (vs HA Chrome mobile, with different content from the mobile UA) are per client, so one top-10k mobile run comes before 1M.
 
+#### Possible upstream improvements to HA's Chrome mobile emulation
+Proposals for HA, not required for comparability. Each would shift HA's mobile trend lines, so it's HA's call:
+- Pass an Android `platform` to `Network.setUserAgentOverride` so `navigator.platform` matches the UA and UA-CH.
+- `Emulation.setHardwareConcurrencyOverride` (experimental) for a phone-like core count. Firefox can't raise it above the VM's, so this only helps comparability with a Gecko testing pref that can.
+- Android fonts on the VMs (shared image work with the Firefox agent).
+
 ### Phase 0: conversations (parallel with Phase 1)
-- HA monthly meeting: confirm the plan; agree on `client` naming (e.g. `firefox-desktop`) and on reading HA's URL list. Ask whether HA would link/list the dataset, and whether HA's 10k sample would accept a Firefox sample.
+- HA monthly meeting: confirm the plan; agree on `client` naming (e.g. `firefox-desktop`) and on reading HA's URL list. Ask whether HA would link/list the dataset, and whether HA's 10k sample would accept a Firefox sample. Float the Chrome mobile emulation improvements above.
 - Mozilla data team: see questions below.
 
 - Blocker for Phase 1: a GCP sandbox project with billing. File the Data Platform "New GCP Project Request" now ([draft](drafts/gcp-project-request.md)), naming the prototype (budget <$1k for Phases 1–2). The same project can host Phase 2.
@@ -121,7 +134,7 @@ Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobil
 - Move to an ops-supported project. Raise quotas/MIG caps across regions for ~2M tests/month per client.
 - URL list = HA pages with rank ≤1M (root + secondary). Rough compute estimate: ~0.02 VM-h/test × spot ~$0.02–0.03/h ≈ $0.8–1.2k/month per client.
 - Storage without bodies: guess ~2.5–4 TB/month logical per client, accumulating, so retention/physical-billing choices matter (keep `pages` forever, `requests` e.g. 12 months).
-- Mobile (see above) on the same pages once desktop runs unattended: first one top-10k mobile run (~20k tests) with the same checkpoint against HA Chrome mobile, then top 1M.
+- Mobile (see above) on the same pages once desktop runs unattended: first one top-10k mobile run (~20k tests) with the same checkpoint against HA Chrome mobile, then top 1M. Land the [bug 1647559](https://bugzilla.mozilla.org/show_bug.cgi?id=1647559) fix in release before the top-10k mobile run, or use the shim until then.
 - Public dataset + data review; docs on httparchive.org-style reference pages.
 
 ### Rough cost per tier (to validate in Phase 2)
@@ -163,7 +176,7 @@ Top-1M rates were similar to the whole crawl's, lower for tail-heavy features (X
 - Reading `httparchive` public BQ from Mozilla's project (cross-org egress/query billing).
 
 ## Out of scope / later
-Lighthouse, response bodies, Safari, real Firefox Android devices. Full HA parity (all ~13M sites) would be a separate decision.
+Lighthouse, response bodies, Safari, real Firefox Android devices (gaps under Mobile, "Not emulatable"). Full HA parity (all ~13M sites) would be a separate decision.
 
 ## Verification
 - Phase 1: a single-URL Firefox test produces a HAR/page row with non-empty `features` of `gecko-*` types, matching a manual `dom.use_counters.dump.page` run of the same URL in Firefox release. Then a top-1000 run with success rate ≥90% of HA Chrome's for the same pages, and a sample join query against `httparchive.crawl.pages` (dry-run first).
