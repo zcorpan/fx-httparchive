@@ -32,6 +32,10 @@ For Option 2, about 80% is compute (~$2.8–4.7k/month), ~20% storage (reaching 
 
 All-in, a VM-hour costs ~$0.034, so a test costs ~$0.0007–0.0011 in compute.
 
+## Cross-check against HA's costs
+
+In Jan 2023, pmeenan [estimated](https://github.com/HTTPArchive/httparchive.org/issues/971#issuecomment-2551251901) that adding one Firefox config to HA's crawl would raise its costs by ~30%, which rviscomi [put at](https://github.com/HTTPArchive/httparchive.org/issues/971#issuecomment-2551251910) ~$20k/month. That fits this model's ~$15–26k/month of compute for full HA desktop. It implies HA's whole crawl cost ~$67k/month, or ~$0.0012–0.0013 per test over roughly 50M tests, at or just above the high end of this model's ~$0.0007–0.0011, for tests that also ran Lighthouse and stored bodies. Caveats: prices and page counts have changed since 2023, it's unclear whether "crawl expenses" include storage, and HA has since made its crawl more efficient ([#1392](https://github.com/HTTPArchive/httparchive.org/issues/1392)).
+
 ## Not included
 
 - BigQuery queries: analysis, and the monthly staging-to-final promotion if it's done with `INSERT … SELECT` (scanning ~5–8 TiB, ~$30–50/month for Option 2) rather than free copy jobs.
