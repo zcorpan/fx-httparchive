@@ -87,7 +87,7 @@ So the comparable Firefox setup is desktop Firefox emulating Firefox Android, ro
 - **CPU throttle:** Firefox has no equivalent of CDP's renderer throttling. The closest is a cgroup CPU quota on the whole Firefox process tree (e.g. `systemd-run --scope -p CPUQuota=…`), calibrated so a benchmark page runs about 8× slower. It isn't identical, so document it and flag perf comparisons on mobile as approximate. Use-counter/webcompat comparisons aren't affected.
 - **Not emulatable:** other Android-only code (~87 `.cpp` files in `dom/` and `layout/` have `MOZ_WIDGET_ANDROID` branches, mostly media, IPC, WebAuthn), GPU/WebRender backend, hardware video decoders, and real-device perf (ARM cores, thermal throttling, memory pressure, cellular networks). HA Chrome mobile has the same gap, so Firefox vs Chrome mobile stays like-for-like.
 - **Ruled out:** real Firefox Android. wptagent only supports it as "blackbox" (video only, no in-page metrics or custom metrics; `internal/android_browsers.json`) and needs physical devices or nested-virt emulators, which is far costlier and unlike HA's setup.
-- **Cost:** about the same as desktop, which doubles total compute (top 1M: ~$0.8–1.2k/month more). Unverified: the CPU throttle makes tests longer, so cost/test may be higher. Mobile needs no ramp of its own for scale (same infra as desktop), but cost/test and success rate (vs HA Chrome mobile, with different content from the mobile UA) are per client, so one top-10k mobile run comes before 1M.
+- **Cost:** about the same as desktop, which doubles total compute (top 1M: ~$1.3–2.3k/month more). Unverified: the CPU throttle makes tests longer, so cost/test may be higher. Mobile needs no ramp of its own for scale (same infra as desktop), but cost/test and success rate (vs HA Chrome mobile, with different content from the mobile UA) are per client, so one top-10k mobile run comes before 1M.
 
 #### Possible upstream improvements to HA's Chrome mobile emulation
 Proposals for HA, not required for comparability. Each would shift HA's mobile trend lines, so it's HA's call:
@@ -99,7 +99,7 @@ Proposals for HA, not required for comparability. Each would shift HA's mobile t
 - HA monthly meeting: confirm the plan; agree on `client` naming (e.g. `firefox-desktop`) and on reading HA's URL list. Ask whether HA would link/list the dataset, and whether HA's 10k sample would accept a Firefox sample. Float the Chrome mobile emulation improvements above.
 - Mozilla data team: see questions below.
 
-- Blocker for Phase 1: a GCP sandbox project with billing. File the Data Platform "New GCP Project Request" now ([draft](drafts/gcp-project-request.md)), naming the prototype (budget <$1k for Phases 1–2). The same project can host Phase 2.
+- Blocker for Phase 1: a GCP sandbox project with billing. File the Data Platform "New GCP Project Request" now ([draft](drafts/gcp-project-request.md)), naming the prototype (~$0.7–1.3k for Phases 1–2; ask for up to $1.5k). The same project can host Phase 2.
 
 Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobile), approved as one go/no-go with the ramp below as checkpoints; public dataset from Phase 2 (start data review early); Phase 1 runs on one small x86 VM in the sandbox project.
 
@@ -127,28 +127,28 @@ Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobil
 - Pre-release track: daily check (product-details + chromiumdash). When both Nightly and Canary milestones have advanced since the last run, crawl top-10k with each browser, `video:0`, use-counters/features only, into `prerelease.features` (`date, browser, version, page, rank, feature, type`).
 - Alerting on failure rates. Cost report per run (labels per track).
 - Deliverables: measured cost/run, storage/month, sample queries, and a prototype "% of crawled pages" graph for mozilla/use-counters (the chromestatus second graph).
-- One top-100k run (~200k tests, ~$80–120) before scaling up, to measure cost/test and failure rates at that size.
+- One top-100k run (~200k tests, ~$130–230) before scaling up, to measure cost/test and failure rates at that size.
 - Checkpoint: if Firefox completes under 90% of the pages HA Chrome completed (same client), or cost/test is over 1.5× the estimate, stop or re-scope with the decision maker. A test completes if it writes a page row; HA's crawl writes tests that still fail after retries to `httparchive.crawl_failures`, so every page in `httparchive.crawl.pages` is one Chrome completed.
 
 ### Phase 3: top 1M desktop, then mobile
 - Move to an ops-supported project. Raise quotas/MIG caps across regions for ~2M tests/month per client.
-- URL list = HA pages with rank ≤1M (root + secondary). Rough compute estimate: ~0.02 VM-h/test × spot ~$0.02–0.03/h ≈ $0.8–1.2k/month per client.
+- URL list = HA pages with rank ≤1M (root + secondary). Rough compute estimate: ~0.02–0.034 VM-h/test × ~$0.034/VM-h (spot ~$0.03 in a cheaper US region, plus external IP and boot disk) ≈ $1.3–2.3k/month per client. See [ESTIMATES.md](ESTIMATES.md).
 - Storage without bodies: guess ~2.5–4 TiB/month logical per client, accumulating, so retention/physical-billing choices matter (keep `pages` forever, `requests` e.g. 12 months).
 - Mobile (see above) on the same pages once desktop runs unattended: first one top-10k mobile run (~20k tests) with the same checkpoint against HA Chrome mobile, then top 1M. Land the [bug 1647559](https://bugzilla.mozilla.org/show_bug.cgi?id=1647559) fix in release before the top-10k mobile run, or use the shim until then.
 - Public dataset + data review; docs on httparchive.org-style reference pages.
 
-### Rough cost per tier (to validate in Phase 2)
+### Rough cost per tier (to validate in Phase 2; derivation in [ESTIMATES.md](ESTIMATES.md))
 | Tier | Tests/run | Compute/run | Storage |
 |---|---|---|---|
 | Local top-1k | ~2k | $0 | <1 GiB |
-| Cloud top-10k release | ~20k | ~$10–20 | ~35 GiB/month |
-| Pre-release top-10k ×2 browsers | ~40k, no video | ~$10–20, ~2×/month | small |
-| Top-100k, one run | ~200k | ~$80–120 | ~0.2–0.4 TiB |
-| Top-10k mobile, one run | ~20k | ~$10–20 at desktop's rate (more if throttling slows tests) | ~35 GiB |
-| **Top-1M desktop, monthly** | ~2M | ~$0.8–1.2k | ~2.5–4 TiB/month added |
-| **Top-1M desktop + mobile, monthly** | ~4M | ~$1.6–2.4k | ~5–8 TiB/month added |
-| Full HA desktop (not planned) | ~26M | ~$10–16k | ~30–50 TiB/month added |
-| Full HA desktop + mobile (not planned) | ~52M | ~$20–32k | ~60–100 TiB/month added |
+| Cloud top-10k release | ~20k | ~$13–23 | ~25–40 GiB/month |
+| Pre-release top-10k ×2 browsers | ~40k, no video | ~$27–46, ~2×/month | ~50–80 GiB |
+| Top-100k, one run | ~200k | ~$130–230 | ~0.25–0.4 TiB |
+| Top-10k mobile, one run | ~20k | ~$13–23 at desktop's rate (more if throttling slows tests) | ~25–40 GiB |
+| **Top-1M desktop, monthly** | ~2M | ~$1.3–2.3k | ~2.5–4 TiB/month added |
+| **Top-1M desktop + mobile, monthly** | ~4M | ~$2.7–4.6k | ~5–8 TiB/month added |
+| Full HA desktop (not planned) | ~26M | ~$17–30k | ~32–52 TiB/month added |
+| Full HA desktop + mobile (not planned) | ~52M | ~$35–59k | ~65–105 TiB/month added |
 
 ### Sample size: why top 1M
 
