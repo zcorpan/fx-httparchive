@@ -153,7 +153,7 @@ Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobil
 ### Sample size: why top 1M
 
 Compat questions are mostly about rare features, so the page count decides what the data can answer (rules from the `httparchive` skill):
-- With 0 hits in n pages, the 95% upper bound is ~3.7/n: 0.037% at 10k, 0.0037% at 100k, 0.00037% at 1M. Blink's typical deprecation threshold is 0.001% of page loads, so only ≥1M can show usage is below it.
+- With 0 hits in n pages, the 95% upper bound is ~3.7/n: 0.037% at 10k, 0.0037% at 100k, 0.00037% at 1M. Blink's typical deprecation threshold is 0.001% of page loads ([XSLT intent](https://groups.google.com/a/chromium.org/g/blink-dev/c/CxL4gYZeSJA)), so only ≥1M can show usage is below it.
 - 10k is only enough for common features. A feature at ~10 per million gives ~10 pages at 1M (95% CI ~5–18): enough to find and inspect cases, but coarse.
 - Beyond 1M depends on rarity: breakage at 1–10 per million (XSLT broken pages ≈ 2.5 per million) gives a handful of pages at 1M; the full crawl gives ~12× more, enough to group by cause and contact owners.
 
