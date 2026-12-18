@@ -25,6 +25,12 @@ WRITE_API_FREE_GIB = 2 * 1024
 
 PRE_RELEASE_TESTS = 2 * 40_000  # top 10k x 2 browsers, ~2 runs/month
 
+# Ways to lower the cost (guesses)
+PHYSICAL_ACTIVE_PER_GIB_MONTH = 0.000054795 * HOURS_PER_MONTH
+PHYSICAL_LONG_TERM_PER_GIB_MONTH = 0.000027397 * HOURS_PER_MONTH
+COMPRESSION = (8, 4)  # logical / physical bytes for JSON-heavy tables
+VIDEO_SHARE = (0.25, 0.10)  # share of release-crawl test time spent on video and visual metrics
+
 
 def vm_hour_price(i, spot=None):
     return (SPOT_PER_HOUR[i] if spot is None else spot) + IP_PER_HOUR + DISK_GIB * DISK_PER_GIB_HOUR
@@ -38,31 +44,37 @@ def gib_per_month(tests, i):
     return tests * STORAGE_MIB_PER_TEST[i] / 1024
 
 
-def storage_bill(gib_monthly, month, retention=None):
+def storage_bill(gib_monthly, month, retention=None, prices=None):
     """Storage bill in a given month (1-based), adding gib_monthly each month."""
+    active, long_term = prices or (ACTIVE_PER_GIB_MONTH, LONG_TERM_PER_GIB_MONTH)
     total = 0
     for written in range(1, month + 1):
         age = month - written
         if retention is not None and age >= retention:
             continue
-        total += gib_monthly * (ACTIVE_PER_GIB_MONTH if age < ACTIVE_MONTHS else LONG_TERM_PER_GIB_MONTH)
+        total += gib_monthly * (active if age < ACTIVE_MONTHS else long_term)
     return total
 
 
-def option(tests_per_month, i):
-    tests = tests_per_month + PRE_RELEASE_TESTS
+def option(tests_per_month, i, pre_release_tests=PRE_RELEASE_TESTS, skip_video=False, physical=False):
+    tests = tests_per_month + pre_release_tests
     gib = gib_per_month(tests, i)
-    compute = tests * compute_per_test(i) + CONTROLLER_PER_MONTH[i]
+    release_share = 1 - VIDEO_SHARE[i] if skip_video else 1
+    compute = ((tests_per_month * release_share + pre_release_tests) * compute_per_test(i)
+               + CONTROLLER_PER_MONTH[i])
     ingest = max(0, gib - WRITE_API_FREE_GIB) * WRITE_API_PER_GIB
-    year1_storage = sum(storage_bill(gib, m) for m in range(1, 13))
-    later_storage = 12 * storage_bill(gib, 24, retention=12)
+    prices = (PHYSICAL_ACTIVE_PER_GIB_MONTH / COMPRESSION[i],
+              PHYSICAL_LONG_TERM_PER_GIB_MONTH / COMPRESSION[i]) if physical else None
+    year1_storage = sum(storage_bill(gib, m, prices=prices) for m in range(1, 13))
+    later_storage = 12 * storage_bill(gib, 24, retention=12, prices=prices)
     return {
         'compute/month': compute,
         'ingestion/month': ingest,
-        'storage/month after a year': storage_bill(gib, 12),
+        'storage/month after a year': storage_bill(gib, 12, prices=prices),
         'first year': 12 * (compute + ingest) + year1_storage,
         'later years, 12-month retention': 12 * (compute + ingest) + later_storage,
-        'second year, no retention cap': 12 * (compute + ingest) + sum(storage_bill(gib, m) for m in range(13, 25)),
+        'second year, no retention cap': 12 * (compute + ingest)
+        + sum(storage_bill(gib, m, prices=prices) for m in range(13, 25)),
     }
 
 
@@ -97,8 +109,15 @@ def main():
              for i in (0, 1)]
     print(f'Prototype, {months} months of top 10k + pre-release, plus one top-100k run: {fmt(*proto)}')
     print()
-    for name, tests in [('Option 2: top 1M', 4_000_000), ('Option 3: full HA parity', 52_000_000)]:
-        lo, hi = option(tests, 0), option(tests, 1)
+    scenarios = [
+        ('Option 2: top 1M', dict(tests_per_month=4_000_000)),
+        ('Option 3: full HA parity', dict(tests_per_month=52_000_000)),
+        ('Option 2, physical storage billing', dict(tests_per_month=4_000_000, physical=True)),
+        ('Option 2, desktop root pages only, no video, physical storage billing',
+         dict(tests_per_month=1_000_000, pre_release_tests=PRE_RELEASE_TESTS // 2, skip_video=True, physical=True)),
+    ]
+    for name, kwargs in scenarios:
+        lo, hi = option(i=0, **kwargs), option(i=1, **kwargs)
         print(name)
         for k in lo:
             print(f'  {k}: {fmt(lo[k], hi[k])}')

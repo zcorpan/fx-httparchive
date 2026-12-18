@@ -58,6 +58,8 @@ Savings are for Option 2 against the figures above; most are guesses until there
 - **Root pages only:** on the main crawl, that halves tests and storage, saving ~$21–35k in the first year and ~$24–39k/year after. It gives up inner pages (articles, product pages, logins), where much breakage and feature use is, and matching HA's secondary pages. On the pre-release track alone it saves only ~$0.3–0.5k/year.
 - **Drop mobile:** Option 2 desktop-only is ~$21–36k in the first year and ~$24–41k/year after, saving about the same as root pages only. It gives up Android-specific content and webcompat interventions, and comparisons with HA's mobile crawl, its larger client.
 
+With all of these applied (desktop root pages only, no video, physical storage billing, 12-month retention), Option 2 is ~$7–15k/year. That gives up the visual metrics the performance comparisons need, inner pages and mobile. With only the levers that give up nothing (physical storage billing and 12-month retention), it's ~$36–63k in the first year and ~$36–66k/year after. `estimates.py` computes both.
+
 ## Narrowing the estimates during the ramp
 
 - **Now, at no cost:** BigQuery dry runs that select only the columns the Firefox crawl will fill, for top-1M rows of HA's latest crawl, give the bytes per test without bodies and Lighthouse. That replaces the storage guess. Also check current spot prices in candidate regions.
