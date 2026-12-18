@@ -147,7 +147,7 @@ Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobil
 | Top-10k mobile, one run | ~20k | ~$13–23 at desktop's rate (more if throttling slows tests) | ~25–40 GiB |
 | **Top-1M desktop, monthly** | ~2M | ~$1.3–2.3k | ~2.5–4 TiB/month added |
 | **Top-1M desktop + mobile, monthly** | ~4M | ~$2.7–4.6k | ~5–8 TiB/month added |
-| Full HA desktop (not planned) | ~26M | ~$17–30k | ~32–52 TiB/month added |
+| Full HA desktop (not planned) | ~22M | ~$15–26k | ~28–45 TiB/month added |
 | Full HA desktop + mobile (not planned) | ~52M | ~$35–59k | ~65–105 TiB/month added |
 
 ### Sample size: why top 1M
@@ -155,7 +155,7 @@ Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobil
 Compat questions are mostly about rare features, so the page count decides what the data can answer (rules from the `httparchive` skill):
 - With 0 hits in n pages, the 95% upper bound is ~3.7/n: 0.037% at 10k, 0.0037% at 100k, 0.00037% at 1M. Blink's typical deprecation threshold is 0.001% of page loads (see [XSLT intent](https://groups.google.com/a/chromium.org/g/blink-dev/c/CxL4gYZeSJA/m/yNs4EsD5AQAJ)), so only ≥1M can show usage is below it.
 - 10k is only enough for common features. A feature at ~10 per million gives ~10 pages at 1M (95% CI ~5–18): enough to find and inspect cases, but coarse.
-- Beyond 1M depends on rarity: breakage at 1–10 per million (XSLT broken pages ≈ 2.5 per million) gives a handful of pages at 1M; the full crawl gives ~12× more, enough to group by cause and contact owners.
+- Beyond 1M depends on rarity: breakage at 1–10 per million (XSLT broken pages ≈ 2.5 per million) gives a handful of pages at 1M; the full crawl gives ~11–15× more (~11M desktop and ~15M mobile sites in the 2026-12 crawl), enough to group by cause and contact owners.
 
 Past research, desktop pages by rank bucket (top 1M ≈ 9% of ~11.65M desktop root pages):
 
@@ -176,7 +176,7 @@ Top-1M rates were similar to the whole crawl's, lower for tail-heavy features (X
 - Reading `httparchive` public BQ from Mozilla's project (cross-org egress/query billing).
 
 ## Out of scope / later
-Lighthouse, response bodies, Safari, real Firefox Android devices (gaps under Mobile, "Not emulatable"). Full HA parity (all ~13M sites) would be a separate decision.
+Lighthouse, response bodies, Safari, real Firefox Android devices (gaps under Mobile, "Not emulatable"). Full HA parity (all ~11M desktop and ~15M mobile sites) would be a separate decision.
 
 ## Verification
 - Phase 1: a single-URL Firefox test produces a HAR/page row with non-empty `features` of `gecko-*` types, matching a manual `dom.use_counters.dump.page` run of the same URL in Firefox release. Then a top-1000 run where Firefox completes ≥90% of the pages HA Chrome completed, and a sample join query against `httparchive.crawl.pages` (dry-run first).
