@@ -50,10 +50,13 @@ All-in, a VM-hour costs ~$0.034, so a test costs ~$0.0007–0.0011 in compute.
 
 ## Ways to lower the cost
 
-- Physical storage billing: twice the price per GiB, but billed on compressed bytes. JSON-heavy tables likely compress several-fold, so it's probably cheaper; `bq show` reports both sizes once there's data.
-- Shorter retention for `requests` (e.g. 12 months), keeping `pages`.
-- Skip video where performance metrics aren't needed (the pre-release track already does).
-- Crawl only root pages for some tracks (halves the tests).
+Savings are for Option 2 against the figures above; most are guesses until there's real data.
+
+- **Physical storage billing:** twice the price per GiB, but billed on compressed bytes. Guessing that JSON-heavy tables compress 4–8×, that saves ~$5–10k in the first year and ~$9–18k/year after (storage drops by ~55–80%). `bq show` reports both sizes once there's data. No functional cost.
+- **Shorter retention:** the "later years" figures already assume 12 months for all tables. Against keeping everything, that saves ~$7–10k in the second year and more each year after. Keeping `pages` forever and capping only `requests` gives back part of that, depending on how the data splits between them, which is unmeasured.
+- **Skip video on the release crawl:** guessing video capture and visual-metrics processing take 10–25% of test time, that saves ~$3–14k/year. It gives up Speed Index and other visual metrics, which the performance comparisons need. The pre-release track already skips it.
+- **Root pages only:** on the main crawl, that halves tests and storage, saving ~$21–35k in the first year and ~$24–39k/year after. It gives up inner pages (articles, product pages, logins), where much breakage and feature use is, and matching HA's secondary pages. On the pre-release track alone it saves only ~$0.3–0.5k/year.
+- **Drop mobile:** Option 2 desktop-only is ~$21–36k in the first year and ~$24–41k/year after, saving about the same as root pages only. It gives up Android-specific content and webcompat interventions, and comparisons with HA's mobile crawl, its larger client.
 
 ## Narrowing the estimates during the ramp
 
