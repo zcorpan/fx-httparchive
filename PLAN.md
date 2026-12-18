@@ -128,7 +128,7 @@ Decided: modernize wptagent; end state is HA's top-1M sites (desktop, then mobil
 - Alerting on failure rates. Cost report per run (labels per track).
 - Deliverables: measured cost/run, storage/month, sample queries, and a prototype "% of crawled pages" graph for mozilla/use-counters (the chromestatus second graph).
 - One top-100k run (~200k tests, ~$80–120) before scaling up, to measure cost/test and failure rates at that size.
-- Checkpoint: if the success rate is under 90% of HA Chrome's for the same pages, or cost/test is over 1.5× the estimate, stop or re-scope with the decision maker.
+- Checkpoint: if Firefox completes under 90% of the pages HA Chrome completed (same client), or cost/test is over 1.5× the estimate, stop or re-scope with the decision maker. A test completes if it writes a page row; HA's crawl writes tests that still fail after retries to `httparchive.crawl_failures`, so every page in `httparchive.crawl.pages` is one Chrome completed.
 
 ### Phase 3: top 1M desktop, then mobile
 - Move to an ops-supported project. Raise quotas/MIG caps across regions for ~2M tests/month per client.
@@ -179,6 +179,6 @@ Top-1M rates were similar to the whole crawl's, lower for tail-heavy features (X
 Lighthouse, response bodies, Safari, real Firefox Android devices (gaps under Mobile, "Not emulatable"). Full HA parity (all ~13M sites) would be a separate decision.
 
 ## Verification
-- Phase 1: a single-URL Firefox test produces a HAR/page row with non-empty `features` of `gecko-*` types, matching a manual `dom.use_counters.dump.page` run of the same URL in Firefox release. Then a top-1000 run with success rate ≥90% of HA Chrome's for the same pages, and a sample join query against `httparchive.crawl.pages` (dry-run first).
+- Phase 1: a single-URL Firefox test produces a HAR/page row with non-empty `features` of `gecko-*` types, matching a manual `dom.use_counters.dump.page` run of the same URL in Firefox release. Then a top-1000 run where Firefox completes ≥90% of the pages HA Chrome completed, and a sample join query against `httparchive.crawl.pages` (dry-run first).
 - Phase 2: two consecutive unattended monthly runs and one pre-release run land in BQ with alerts silent and cost within estimate; the top-100k run passes the checkpoint.
-- Phase 3: the first top-1M desktop run, the top-10k mobile run, and the first top-1M mobile run each have a success rate ≥90% of HA Chrome's (same client) for the same pages and cost within 1.5× the estimate.
+- Phase 3: the first top-1M desktop run, the top-10k mobile run, and the first top-1M mobile run each complete ≥90% of the pages HA Chrome completed (same client), with cost within 1.5× the estimate.
